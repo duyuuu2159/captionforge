@@ -1,0 +1,14 @@
+WEBVTT - Studio session
+
+NOTE keep these cues in sync with the piano
+
+STYLE
+::cue { color: #f4f1dc; }
+
+line-a
+00:01.000 --> 00:04.000 align:start position:20%
+<v Lin>风<00:02.000>吹<00:03.000>过</v>
+
+line-b
+00:04.500 --> 00:06.000
+<b>Fade out.</b>
