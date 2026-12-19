@@ -36,6 +36,9 @@ class Finding:
     units: int | None = None
     duration_ms: int | None = None
     cps: float | None = None
+    text_line: int | None = None
+    limit: int | None = None
+    line_count: int | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {key: value for key, value in asdict(self).items() if value is not None}
@@ -46,14 +49,48 @@ def validate_limit(max_cps: int) -> None:
         raise CaptionError("max CPS must be an integer from 1 to 1000")
 
 
-def diagnose(document: Document, max_cps: int = 17) -> tuple[Finding, ...]:
+def validate_layout_limits(max_line_units: int | None, max_lines: int | None) -> None:
+    if max_line_units is not None and (type(max_line_units) is not int or not 1 <= max_line_units <= 1000):
+        raise CaptionError("max line units must be an integer from 1 to 1000")
+    if max_lines is not None and (type(max_lines) is not int or not 1 <= max_lines <= 10):
+        raise CaptionError("max lines must be an integer from 1 to 10")
+
+
+def diagnose(
+    document: Document,
+    max_cps: int = 17,
+    *,
+    max_line_units: int | None = None,
+    max_lines: int | None = None,
+) -> tuple[Finding, ...]:
     """Return findings in file order, with at most one overlap witness per cue."""
     validate_limit(max_cps)
+    validate_layout_limits(max_line_units, max_lines)
     findings = []
     previous: Cue | None = None
     for cue in document.cues:
         number, line = cue.number, cue.line
         units = visible_units(cue.text)
+        visible_lines = cue.text.splitlines() or [""]
+        if max_lines is not None and len(visible_lines) > max_lines:
+            findings.append(
+                Finding(
+                    "TOO_MANY_LINES", number, line,
+                    f"{len(visible_lines)} text lines exceed {max_lines}",
+                    line_count=len(visible_lines), limit=max_lines,
+                )
+            )
+        if max_line_units is not None:
+            widths = [visible_units(text) for text in visible_lines]
+            for text_line, width in enumerate(widths, 1):
+                if width > max_line_units:
+                    findings.append(
+                        Finding(
+                            "LONG_LINE", number, line,
+                            f"Text line {text_line} has {width} visible units (limit {max_line_units})",
+                            units=width, text_line=text_line, limit=max_line_units,
+                        )
+                    )
         duration = cue.duration_ms
         if not units:
             findings.append(Finding("EMPTY_TEXT", number, line, "No visible text"))

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .document import load
 from .export import publish_new, save
-from .quality import Finding, diagnose, validate_limit
+from .quality import Finding, diagnose, validate_layout_limits, validate_limit
 from .timeline import CaptionError, Timeline, format_time, parse_time
 
 
@@ -25,6 +25,13 @@ def _arguments() -> argparse.ArgumentParser:
     )
     check.add_argument(
         "--max-cps", type=int, default=17, help="Integer reading-speed limit [17]"
+    )
+    check.add_argument(
+        "--max-line-units", type=int,
+        help="Optional per-line visible-character limit (1–1000; CJK characters count as one)",
+    )
+    check.add_argument(
+        "--max-lines", type=int, help="Optional maximum text lines per cue (1–10)"
     )
     check.add_argument(
         "--json", action="store_true", help="Print a JSON report instead of text"
@@ -95,15 +102,22 @@ class _Row:
         }
 
 
-def _inspect(path: Path, max_cps: int) -> _Row:
+def _inspect(
+    path: Path, max_cps: int, max_line_units: int | None, max_lines: int | None
+) -> _Row:
     try:
         document = load(path)
-        return _Row(path, len(document.cues), diagnose(document, max_cps))
+        return _Row(
+            path, len(document.cues),
+            diagnose(document, max_cps, max_line_units=max_line_units, max_lines=max_lines),
+        )
     except (OSError, CaptionError) as exc:
         return _Row(path, error=str(exc))
 
 
-def _batch(paths: list[Path], max_cps: int) -> list[_Row]:
+def _batch(
+    paths: list[Path], max_cps: int, max_line_units: int | None, max_lines: int | None
+) -> list[_Row]:
     rows: list[_Row] = []
     for path in paths:
         try:
@@ -115,9 +129,9 @@ def _batch(paths: list[Path], max_cps: int) -> list[_Row]:
                 )
                 if not files:
                     raise CaptionError("directory contains no .srt or .vtt files")
-                rows.extend(_inspect(item, max_cps) for item in files)
+                rows.extend(_inspect(item, max_cps, max_line_units, max_lines) for item in files)
             else:
-                rows.append(_inspect(path, max_cps))
+                rows.append(_inspect(path, max_cps, max_line_units, max_lines))
         except (OSError, CaptionError) as exc:
             rows.append(_Row(path, error=str(exc)))
     return rows
@@ -125,15 +139,18 @@ def _batch(paths: list[Path], max_cps: int) -> list[_Row]:
 
 def _check(args: argparse.Namespace) -> int:
     validate_limit(args.max_cps)
+    validate_layout_limits(args.max_line_units, args.max_lines)
     if args.report is not None and args.report.suffix.lower() != ".json":
         raise CaptionError("--report requires a new .json path")
-    rows = _batch(args.paths, args.max_cps)
+    rows = _batch(args.paths, args.max_cps, args.max_line_units, args.max_lines)
     count = sum(len(row.findings) for row in rows)
     errors = sum(row.error is not None for row in rows)
     if args.json or args.report is not None:
         report = {
             "schema_version": 1,
             "max_cps": args.max_cps,
+            "max_line_units": args.max_line_units,
+            "max_lines": args.max_lines,
             "summary": {"inputs": len(rows), "findings": count, "errors": errors},
             "files": [row.as_dict() for row in rows],
         }

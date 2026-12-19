@@ -52,6 +52,15 @@ captionforge check examples --max-cps 17 --report review.json
 captionforge check examples/review.srt --json
 ```
 
+如果还要检查字幕版式，可限制每个物理行的可见单位数和每条字幕的行数：
+
+```sh
+captionforge check examples --max-line-units 42 --max-lines 2 --json
+```
+
+`LONG_LINE` 会给出 `text_line`、`units`、`limit`；`TOO_MANY_LINES` 会给出
+`line_count`、`limit`。两个限制均为可选项，不传时不会改变原有检查结果。
+
 以上示例**预期返回 1**。测试字幕故意留下四处问题：一条中文过快，一条只有标签没有正文，
 两条分别与同一条长字幕重叠。即使两条短字幕互不重叠，也能找到前面持续较久的那一条。
 每条较晚开始的字幕最多报告一个重叠对象。多人对话可能是有意重叠，请人工复核。

@@ -14,6 +14,18 @@ def sample(ranges, text="A"):
 
 
 class QualityTests(unittest.TestCase):
+    def test_layout_limits_report_line_and_width_findings(self):
+        document = sample([(0, 2000)], "12345\n你好世界")
+        findings = diagnose(document, max_line_units=4, max_lines=1)
+        self.assertEqual([item.code for item in findings], ["TOO_MANY_LINES", "LONG_LINE"])
+        self.assertEqual(findings[0].line_count, 2)
+        self.assertEqual((findings[1].text_line, findings[1].units), (1, 5))
+
+    def test_layout_limits_reject_invalid_values(self):
+        for kwargs in ({"max_line_units": 0}, {"max_line_units": 1001}, {"max_lines": 0}, {"max_lines": 11}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(CaptionError):
+                diagnose(sample([(0, 1000)]), **kwargs)
+
     def test_normalization_and_ignored_marks(self):
         self.assertEqual(visible_units("<b>你 好</b> &amp; e\u0301!"), 5)
         self.assertEqual(visible_units("<v Name>中<00:00.120>文</v>"), 2)

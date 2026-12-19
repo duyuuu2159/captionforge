@@ -55,6 +55,17 @@ captionforge check examples --max-cps 17 --report review.json
 captionforge check examples/review.srt --json
 ```
 
+For broadcast-style layout checks, add a visible-character budget per physical line
+and a maximum number of lines per cue:
+
+```sh
+captionforge check examples --max-line-units 42 --max-lines 2 --json
+```
+
+`LONG_LINE` findings report `text_line`, `units`, and `limit`; `TOO_MANY_LINES`
+reports `line_count` and `limit`. These limits are opt-in, so existing checks keep
+their original behavior.
+
 Both examples intentionally exit **1**. The fixture has four findings: a fast Chinese
 subtitle, a markup-only cue, and two overlaps with the same long opening caption. The
 overlap sweep keeps the furthest active end; it catches nested cues even when the two

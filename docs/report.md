@@ -34,6 +34,8 @@ entire report:
 | OUT_OF_ORDER | Starts earlier than previous cue / 开始时间乱序 | other_cue |
 | OVERLAP | Intersects a prior interval / 时间重叠 | other_cue, overlap_ms |
 | READING_SPEED | Above selected reading rate / 阅读速度过快 | units, duration_ms, cps |
+| LONG_LINE | A physical text line exceeds the selected visible-unit budget / 单行超过可见单位上限 | text_line, units, limit |
+| TOO_MANY_LINES | Cue has more physical text lines than allowed / 字幕行数超过上限 | line_count, limit |
 
 Intervals are half-open; touching endpoints do not overlap. Invalid durations are excluded
 from overlap and speed checks. Sorting by start time is stable. We cite one earlier interval
@@ -45,6 +47,13 @@ Mn, Me, Cc and Cf. Punctuation counts. Each ordinary Chinese character counts as
 Joined emoji may count as multiple units. This is not grapheme segmentation or a
 language-specific reading recommendation. Compare `units × 1000 > max_cps × duration_ms`
 before rounding the displayed CPS.
+
+Layout limits are opt-in. `--max-line-units N` checks each non-empty physical text line
+after the same visible-unit normalization used for reading speed. `--max-lines N` counts
+non-empty physical text lines in each cue. A cue can therefore have both a `LONG_LINE`
+and a `TOO_MANY_LINES` finding. Both limits are validated before scanning and are included
+in JSON rows as `limit` (the requested threshold), while `text_line` and `line_count`
+identify the observed line and count.
 
 字幕和行号从 1 开始，`cue` 是文件顺序而非字幕自带的编号。相邻边界相等不算重叠；
 每条字幕只列出一个结束最晚的重叠对象。阅读速度忽略常用标签、空白和部分不可见字符，
