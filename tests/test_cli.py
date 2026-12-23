@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from captionforge import CaptionError, Timeline, load, save
+from captionforge.cli import _markdown_cell
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -38,7 +39,45 @@ class CLITests(unittest.TestCase):
     def test_clean_folder(self):
         result = run("check", self.folder)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("3 cues, 0 findings", result.stdout)
+        self.assertIn("3 条字幕，0 项提示", result.stdout)
+
+    def test_chinese_speed_hint_rounds_up_and_keeps_context(self):
+        result = run("check", EXAMPLES / "review.srt")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("第 6 行 · #2 READING_SPEED", result.stdout)
+        self.assertIn("延长至少 265 毫秒", result.stdout)
+        self.assertIn("与第 1 条字幕重叠 500 毫秒", result.stdout)
+        self.assertNotIn("开场介绍", result.stdout)
+        md = run("check", EXAMPLES / "review.srt", "--markdown")
+        self.assertIn("没有可见文字", md.stdout)
+        self.assertIn("每秒 26.00 字", md.stdout)
+
+    def test_english_opt_in_and_json_are_stable(self):
+        args = ("check", EXAMPLES / "review.srt")
+        self.assertIn("4 cues, 4 findings", run(*args, "--lang", "en").stdout)
+        raw = run(*args, "--json")
+        self.assertEqual(raw.stdout, run(*args, "--json", "--lang", "en").stdout)
+        finding = json.loads(raw.stdout)["files"][0]["findings"][0]
+        self.assertEqual(finding["message"], "26.00 CPS exceeds 17 CPS")
+
+    def test_chinese_failure_and_preview_preserve_source(self):
+        original = self.sample.read_bytes()
+        args = ("sync", self.sample, "--dry-run", "--shift-ms")
+        self.assertIn("预览（未写入文件）：3 条字幕", run(*args, "200").stdout)
+        bad = run(*args, "-1001")
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("第 1 条字幕", bad.stderr)
+        self.assertIn("校时后时间为负", bad.stderr)
+        self.assertEqual(self.sample.read_bytes(), original)
+        self.assertEqual(list(self.folder.iterdir()), [self.sample])
+
+    def test_bad_vtt_message_is_translated_only_for_display(self):
+        path = self.folder / "坏.vtt"
+        path.write_text("invalid", encoding="utf-8")
+        self.assertIn("第 1 行：缺少 WEBVTT 文件头", run("check", path).stdout)
+        data = json.loads(run("check", path, "--json").stdout)
+        self.assertEqual(data["files"][0]["error"], "line 1: missing WEBVTT header")
+        self.assertNotIn("hint", data["files"][0])
 
     def test_empty_directory_is_not_success(self):
         folder = self.folder / "empty"
@@ -57,6 +96,51 @@ class CLITests(unittest.TestCase):
         self.assertEqual(payload["summary"], {"inputs": 3, "errors": 0, "findings": 4})
         self.assertEqual(payload["schema_version"], 1)
         self.assertEqual(payload["files"][-1]["findings"][0]["cps"], 26)
+
+    def test_markdown_report_is_chinese_and_escapes_cells(self):
+        review = self.folder / "需要复核.srt"
+        review.write_bytes((EXAMPLES / "review.srt").read_bytes())
+        result = run("check", review, "--markdown")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("# CaptionForge 字幕质量报告", result.stdout)
+        self.assertIn("| 字幕 | 行 | 检查项 | 说明 |", result.stdout)
+        self.assertEqual(
+            _markdown_cell("a|b`c\r\n<d>"),
+            "a\\|b\\`c  &lt;d&gt;",
+        )
+
+    def test_layout_limits_in_directory_markdown_and_json(self):
+        self.sample.write_text(
+            "1\n00:00:01,000 --> 00:00:04,000\n春夏秋冬\n山水\n", encoding="utf-8"
+        )
+        report = self.folder / "layout.json"
+        args = ("check", self.folder, "--max-line-units", "3", "--max-lines", "1")
+        md = run(*args, "--markdown", "--report", report)
+        self.assertEqual(md.returncode, 1, md.stderr)
+        self.assertIn("本条字幕共 2 行，超过上限 1 行", md.stdout)
+        self.assertIn("字幕第 1 行有 4 个可见单位，超过上限 3", md.stdout)
+        self.assertNotIn("春夏秋冬", md.stdout)
+        payload = json.loads(report.read_bytes())
+        self.assertEqual((payload["max_line_units"], payload["max_lines"]), (3, 1))
+        self.assertEqual(payload, json.loads(run(*args, "--json", "--lang", "en").stdout))
+        findings = {row["code"]: row for row in payload["files"][0]["findings"]}
+        self.assertEqual(findings["TOO_MANY_LINES"]["line_count"], 2)
+        self.assertEqual(findings["LONG_LINE"]["text_line"], 1)
+        self.assertEqual(findings["LONG_LINE"]["units"], 4)
+        self.assertEqual(run("check", self.sample).returncode, 0)
+
+    def test_invalid_layout_limits_never_write_report(self):
+        for flag, value in (("--max-lines", "11"), ("--max-line-units", "0")):
+            target = self.folder / "invalid.json"
+            result = run("check", self.sample, flag, value, "--report", target)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(flag, result.stderr)
+            self.assertFalse(target.exists())
+
+    def test_json_and_markdown_are_mutually_exclusive(self):
+        result = run("check", self.sample, "--json", "--markdown")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not allowed with argument", result.stderr)
 
     def test_partial_failure_preserves_remaining_files(self):
         failed = self.folder / "损坏.vtt"
@@ -121,9 +205,11 @@ class CLITests(unittest.TestCase):
         self.assert_no_staging_files()
 
     def test_fsync_failure_cleans_staging_file(self):
-        with patch("captionforge.export.os.fsync", side_effect=OSError("full disk")):
-            with self.assertRaisesRegex(OSError, "full disk"):
-                save(load(self.sample), self.output)
+        with (
+            patch("captionforge.export.os.fsync", side_effect=OSError("full disk")),
+            self.assertRaisesRegex(OSError, "full disk"),
+        ):
+            save(load(self.sample), self.output)
         self.assertFalse(self.output.exists())
         self.assert_no_staging_files()
 
@@ -145,9 +231,11 @@ class CLITests(unittest.TestCase):
 
     def test_unavailable_publish_operation_has_no_destructive_fallback(self):
         operation = "rename" if os.name == "nt" else "link"
-        with patch(f"captionforge.export.os.{operation}", side_effect=OSError("not supported")):
-            with self.assertRaisesRegex(OSError, "not supported"):
-                save(load(self.sample), self.output)
+        with (
+            patch(f"captionforge.export.os.{operation}", side_effect=OSError("not supported")),
+            self.assertRaisesRegex(OSError, "not supported"),
+        ):
+            save(load(self.sample), self.output)
         self.assertFalse(self.output.exists())
         self.assert_no_staging_files()
 

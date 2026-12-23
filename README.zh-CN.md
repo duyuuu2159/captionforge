@@ -45,21 +45,31 @@ captionforge sync examples/karaoke.vtt --shift-ms -125 -o earlier.vtt
 双锚点缩放须取整到毫秒，所以调换锚点未必能精确还原。固定偏移可精确还原时间值，但短时间戳跨过
 一小时时会增加小时字段，反向偏移后该字段仍会保留。
 
+## 先看哪里需要改
+
+在源码根目录运行 `python -m captionforge check examples/review.srt`。终端和 Markdown 的提示默认用简体中文，仍保留检查代码，便于按行定位。第 6 行的第 2 条字幕只有 500 毫秒，共 13 个可见单位：每秒 26 字，超过默认上限 17。时长至少要达到 765 毫秒，所以会提示延长至少 265 毫秒。
+
+该条还与第 1 条重叠 500 毫秒。**不要直接把结束点后移**：先听对白确认是否需要同时显示，再决定精简文字或调整区间。改变 `--max-cps` 后，建议会重新计算；程序不会替你改字幕。
+
+需要原英文提示时，在 `check` 或 `sync` 后加 `--lang en`。`--json` 和 `--report` 的字段、检查代码和英文消息保持不变，`--markdown` 始终生成中文表格。
+
 ## 发布前校对
 
 ```sh
 captionforge check examples --max-cps 17 --report review.json
 captionforge check examples/review.srt --json
+captionforge check examples/review.srt --markdown
 ```
 
 如果还要检查字幕版式，可限制每个物理行的可见单位数和每条字幕的行数：
 
 ```sh
 captionforge check examples --max-line-units 42 --max-lines 2 --json
+captionforge check examples --max-line-units 42 --max-lines 2 --markdown --report layout.json
 ```
 
 `LONG_LINE` 会给出 `text_line`、`units`、`limit`；`TOO_MANY_LINES` 会给出
-`line_count`、`limit`。两个限制均为可选项，不传时不会改变原有检查结果。
+`line_count`、`limit`。两个限制均为可选项。第二条命令会显示中文校对表，同时另存 JSON，不覆盖已有文件。
 
 以上示例**预期返回 1**。测试字幕故意留下四处问题：一条中文过快，一条只有标签没有正文，
 两条分别与同一条长字幕重叠。即使两条短字幕互不重叠，也能找到前面持续较久的那一条。
@@ -69,7 +79,8 @@ captionforge check examples --max-line-units 42 --max-lines 2 --json
 - **1**：有质量提示，所有输入均能解析。
 - **2**：参数、读取、写入、解析或校时出错。批量检查遇到坏文件会继续检查其他输入。
 - 目录只扫描第一层；可按顺序传多个文件或目录。`--json` 将 JSON 输出到终端，
-  `--report` 将报告另存为新的 JSON 文件。报告含文件路径和诊断指标，不含字幕正文和标识。
+  `--markdown` 输出适合分享的中文 Markdown 表格；两者不能同时使用。`--report` 仍将机器可读报告
+  另存为新的 JSON 文件。报告含文件路径和诊断指标，不含字幕正文和标识。
 - 检查项有空字幕、重叠、乱序、阅读速度、非正时长及非法内嵌时间。默认阅读速度阈值为每秒
   17 个可见单位，使用 `--max-cps` 修改。详见[报告字段](docs/report.md)。
 

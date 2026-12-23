@@ -9,6 +9,11 @@ empty lines, bad timing and hurried reading.
 
 Python 3.10+ · CLI + typed library · No runtime dependencies · Local files only
 
+CLI text now defaults to Simplified Chinese. Use `captionforge check --lang en`
+or `captionforge sync --lang en` for English. JSON and the Python API are unchanged.
+The Chinese text and Markdown reports include the minimum extra milliseconds needed
+to stay within the selected reading speed, not an automatic timing edit.
+
 ## Try an interview
 
 From the repository root, install into your Python environment. The last command runs a
@@ -53,6 +58,7 @@ although a short timestamp that expands past one hour will retain its hour field
 ```sh
 captionforge check examples --max-cps 17 --report review.json
 captionforge check examples/review.srt --json
+captionforge check examples/review.srt --markdown
 ```
 
 For broadcast-style layout checks, add a visible-character budget per physical line
@@ -63,8 +69,8 @@ captionforge check examples --max-line-units 42 --max-lines 2 --json
 ```
 
 `LONG_LINE` findings report `text_line`, `units`, and `limit`; `TOO_MANY_LINES`
-reports `line_count` and `limit`. These limits are opt-in, so existing checks keep
-their original behavior.
+reports `line_count` and `limit`. Both limits are opt-in. Use `--markdown --report layout.json`
+in place of `--json` to see the Chinese table and save the same JSON in a new file.
 
 Both examples intentionally exit **1**. The fixture has four findings: a fast Chinese
 subtitle, a markup-only cue, and two overlaps with the same long opening caption. The
@@ -76,7 +82,8 @@ Overlapping speakers may be intentional. Review the report rather than trimming 
 - **1**: at least one quality finding, no input errors.
 - **2**: argument, file, parsing or transform error. A batch continues after a bad file.
 - Directories are scanned one level deep. Multiple input paths are processed in order.
-  `--json` prints JSON; `--report` writes a **new** JSON file. Reports list file paths and
+  `--json` prints JSON, while `--markdown` prints a Chinese sharing-friendly table; the two
+  formats are mutually exclusive. `--report` writes a **new** JSON file. Reports list file paths and
   diagnostic metrics but omit cue text and identifiers. See the [schema notes](docs/report.md).
 
 ## Library
