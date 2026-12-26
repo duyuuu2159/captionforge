@@ -1,3 +1,5 @@
+> **维护地址已变更。** [查看新版源码和文档](https://github.com/duyuuu2159/opensource-lab/blob/main/kits/captionforge/README.zh-CN.md) · 本仓库保留原有版本与提交记录。
+
 # CaptionForge
 
 [English](README.md) · [JSON 报告说明](docs/report.md) · [MIT 许可证](LICENSE)
